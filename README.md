@@ -3,10 +3,24 @@
 透過 Google 官方 **`google-colab-cli`** 與自研非同步 **Tornado TCP ↔ WebSocket 橋接器**，在本機直接啟動 Google Colab GPU 執行階段（`L4 / A100 / G4 / H100`），部署 Ollama（預設 `gemma4:31b`，亦支援任意 Ollama 模型或自訂埠號服務），並以 **端對端加密的官方 SSH 通道** 將算力安全轉發回本機 `http://127.0.0.1:11434`。
 
 ### 核心特色
+- **交給 Coding Agent 全自動設定（人只負責登入）**：內建 `AGENTS.md`、`CLAUDE.md`、標準 Agent Skill 與跨平台 `agent_bootstrap.py`，任何人把專案交給自己的 Coding Agent，就能自動裝工具、開卡、拉模型、建通道與測速，人類只需要在瀏覽器點一次 Google OAuth 授權。
 - **免費、零公網暴露**：不需 ngrok、Cloudflare Tunnel 或第三方帳號，不暴露任何公開 URL，遠端與本機皆僅監聽 `127.0.0.1`。
-- **完整支援 Windows**：補齊 `google-colab-cli` 在 Windows 下 OpenSSH `ProxyCommand` 阻塞的缺陷，並內建斷線 3 秒自動重連。
+- **完整支援 Windows / macOS / Linux**：補齊 `google-colab-cli` 在 Windows 下 OpenSSH `ProxyCommand` 阻塞的缺陷，並內建斷線 3 秒自動重連。
 - **同時支援 Ollama 與 OpenAI `/v1` API**：本機 `ollama run`、Python `openai` SDK、VS Code（Cline / Continue）、Open WebUI、Cherry Studio 皆可直接無縫接入。
 - **VRAM 自動調校**：遠端部署腳本會依偵測到的 GPU 記憶體自動調整 Context 長度、Flash Attention 與 `q8_0` KV Cache，讓 `gemma4:31b`（~20 GB）可在 24GB L4 上以 **100% GPU 零 CPU 溢位** 穩定執行。
+
+---
+
+## 最快用法：直接交給你的 Coding Agent 設定（人只要登入）
+
+支援 **Antigravity、Claude Code、Codex、Cursor、Gemini CLI** 等任何具終端機能力的 Coding Agent。把下面這句話直接貼給你的 Agent：
+
+> 請先 clone `https://github.com/chaworld/colab-gpu-ollama-bridge`，閱讀裡面的 `AGENTS.md` 後，用 `agent_bootstrap.py` 幫我把 Google Colab GPU 算力接回本機跑 `gemma4:31b`。所有安裝與設定都請你自動完成，需要 Google 登入授權時再給我連結。
+
+**人類實際要做的事只有 1 件**：
+1. Agent 會自動裝好 `google-colab-cli` 並丟給你一個 Google OAuth 連結 → **點開登入並把授權碼貼回給 Agent**。
+2. 之後 Agent 會全自動開 GPU、部署模型、建加密通道、跑完推論測速，直接交給你可用的 `http://127.0.0.1:11434`（與 `/v1`）端點。
+3. 用完只要跟 Agent 說「**幫我關掉 Colab 停止扣點**」即可。
 
 ---
 
@@ -112,11 +126,15 @@ flowchart LR
 
 | 檔案 | 說明 |
 | :--- | :--- |
+| `AGENTS.md` | 通用 Coding Agent 全自動操作手冊（明確規範「人只負責登入」） |
+| `CLAUDE.md` | Claude Code 專用入口檔案（對應 `AGENTS.md`） |
+| `.agents/skills/colab-gpu-bridge/SKILL.md` | 標準 Agent Skill 定義檔，供支援 Skills 的 Coding Agent 自動探索載入 |
+| `agent_bootstrap.py` | 零外部依賴跨平台（Windows/macOS/Linux）自動化調度 CLI（`check` / `provision` / `tunnel` / `verify` / `stop`） |
 | `colab_ssh_bridge.py` | 本機非同步 Tornado TCP ↔ Colab SSH WebSocket 橋接與 Port Forward 主程式（含自動產生專鑰與斷線重連） |
 | `setup_ollama.py` | 遠端 Colab VM 自動化部署腳本（安裝 Ollama、依 VRAM 調校參數、串流顯示模型下載進度） |
 | `start_colab.ps1` | Windows 一鍵全流程啟動腳本（自動依序嘗試 `A100 -> G4 -> L4`、部署模型並建立通道） |
-| `start_tunnel.ps1` | 僅啟動 / 重啟本機加密通道（支援自訂 `-LocalPort`、`-RemotePort`、`-Bind`） |
-| `stop_colab.ps1` | 一鍵關閉遠端 Colab VM 並檢查剩餘點數（停止計費） |
+| `start_tunnel.ps1` | Windows 獨立啟動／重啟本機加密通道（支援自訂 `-LocalPort`、`-RemotePort`、`-Bind`） |
+| `stop_colab.ps1` | Windows 一鍵關閉遠端 Colab VM 並檢查剩餘點數（停止計費） |
 
 ---
 
