@@ -1,0 +1,195 @@
+# Colab GPU Ollama Bridge（將 Google Colab GPU 算力安全接回本機）
+
+透過 Google 官方 **`google-colab-cli`** 與自研非同步 **Tornado TCP ↔ WebSocket 橋接器**，在本機直接啟動 Google Colab GPU 執行階段（`L4 / A100 / G4 / H100`），部署 Ollama（預設 `gemma4:31b`，亦支援任意 Ollama 模型或自訂埠號服務），並以 **端對端加密的官方 SSH 通道** 將算力安全轉發回本機 `http://127.0.0.1:11434`。
+
+### 核心特色
+- **免費、零公網暴露**：不需 ngrok、Cloudflare Tunnel 或第三方帳號，不暴露任何公開 URL，遠端與本機皆僅監聽 `127.0.0.1`。
+- **完整支援 Windows**：補齊 `google-colab-cli` 在 Windows 下 OpenSSH `ProxyCommand` 阻塞的缺陷，並內建斷線 3 秒自動重連。
+- **同時支援 Ollama 與 OpenAI `/v1` API**：本機 `ollama run`、Python `openai` SDK、VS Code（Cline / Continue）、Open WebUI、Cherry Studio 皆可直接無縫接入。
+- **VRAM 自動調校**：遠端部署腳本會依偵測到的 GPU 記憶體自動調整 Context 長度、Flash Attention 與 `q8_0` KV Cache，讓 `gemma4:31b`（~20 GB）可在 24GB L4 上以 **100% GPU 零 CPU 溢位** 穩定執行。
+
+---
+
+## 一、系統架構
+
+### 1. 架構流程圖
+
+```mermaid
+flowchart LR
+    subgraph Local["本機電腦 (Windows / macOS / Linux)"]
+        Client["本機客戶端<br/>ollama CLI / Python OpenAI SDK<br/>Open WebUI / Cherry Studio / IDE"]
+        SSH["OpenSSH Local Port Forward<br/>127.0.0.1:11434 -> 遠端 11434<br/>Ed25519 免密專鑰 + 25s 心跳"]
+        Bridge["colab_ssh_bridge.py<br/>Tornado 單執行緒非同步橋接器<br/>斷線 3s 自動重連"]
+        Client -->|"HTTP (Ollama / OpenAI v1)"| SSH
+        SSH -->|"本機 Loopback TCP"| Bridge
+    end
+
+    subgraph Cloud["Google Colab 雲端執行階段"]
+        Proxy["Colab Runtime Proxy<br/>驗證 OAuth Token 與公鑰"]
+        SSHD["容器內 sshd (OpenSSH)"]
+        Ollama["Ollama Server<br/>僅監聽 127.0.0.1:11434<br/>FlashAttn + q8_0 KV Cache"]
+        GPU["NVIDIA GPU<br/>L4 24GB / A100 / G4 96GB"]
+        Proxy --> SSHD
+        SSHD -->|"解密轉發 localhost:11434"| Ollama
+        Ollama --> GPU
+    end
+
+    Bridge <-->|"TLS WebSocket (wss://.../colab/ssh)<br/>內層為端對端 SSH 加密封包"| Proxy
+```
+
+### 2. 資料流向拆解
+
+```text
+[本機客戶端]
+   │  http://127.0.0.1:11434 (Ollama API / OpenAI /v1 API)
+   ▼
+[本機 OpenSSH Client (-N -L 127.0.0.1:11434:127.0.0.1:11434)]
+   │  使用專用金鑰 ~/.ssh/id_ed25519_colab，端對端加密
+   ▼
+[colab_ssh_bridge.py (本機隨機 TCP 埠 <-> Tornado Async WebSocket)]
+   │  攜帶 Google OAuth 派發的 colab-runtime-proxy-token 與 X-Colab-Ssh-Pubkey
+   ▼  (TLS 加密直連 Google Colab Runtime Proxy)
+[Colab VM 內建 sshd]
+   │  解密並轉發至容器內 127.0.0.1:11434（不綁定 0.0.0.0）
+   ▼
+[Ollama Server] ──► [NVIDIA GPU (L4 / A100 / G4 / H100)]
+```
+
+### 3. 為什麼 Windows 需要 `colab_ssh_bridge.py`？
+`google-colab-cli` 官方原生針對 Linux / macOS 開發。在 Windows 上直接執行 `colab ssh` 作為 OpenSSH `ProxyCommand` 時，會遇到三個底層問題：
+1. Windows stdio 預設文字模式會轉換換行與 EOF 位元組，損毀 SSH 二進位封包。
+2. `websocket-client` 在雙執行緒同時 `recv` / `send` Windows SSL Socket 時會於 SSH KEX 階段發生阻塞。
+3. 若本機預設 `~/.ssh/id_ed25519` 設有 passphrase，背景無互動通道會卡在密碼提示。
+
+`colab_ssh_bridge.py` 改用 `google-colab-cli` 虛擬環境內建的 **Tornado 單執行緒非同步事件迴圈** 建立本機純 TCP 迴路伺服器，並自動產生獨立的免密碼 Colab 專用金鑰 `~/.ssh/id_ed25519_colab`，完全避開上述問題且不需要額外安裝任何 Python 套件。
+
+---
+
+## 二、系統限制與注意事項（重要）
+
+使用本架構前，請務必了解以下各項限制：
+
+### 1. 硬體與 VRAM 限制
+- **`gemma4:31b`（Q4_K_M）權重約 20 GB**，各 GPU 實際表現如下：
+  | GPU | 可用 VRAM | `gemma4:31b` 運行狀態 | 建議 Context 上限 | 持續生成速度估算 |
+  | :--- | :--- | :--- | :--- | :--- |
+  | **T4（免費版）** | 16 GB | **無法完整載入**，需 CPU 混跑（極慢） | 4K（不推薦跑 31B） | ~2 – 4 tok/s |
+  | **L4（Pro）** | 24 GB（~22.5 GiB） | **100% GPU**（實測佔 21.0 GiB） | **8K**（需開 FlashAttn + `q8_0` KV + 單路並行） | ~14 – 16 tok/s（短句突發 23–30 tok/s） |
+  | **A100（Pro/Pro+）** | 40 GB / 80 GB | 100% GPU，餘裕充足 | 32K – 64K | ~55 – 75 tok/s |
+  | **G4（RTX PRO 6000）** | 96 GB | 100% GPU，可長 Context 或多併發 | 64K+ | ~55 – 75 tok/s（單路） |
+- 若在 **24GB L4** 上把 `OLLAMA_CONTEXT_LENGTH` 開超過 8K 或提高 `OLLAMA_NUM_PARALLEL`，KV Cache 會撐爆 VRAM 導致溢位至 CPU 或 OOM。
+- 欲執行 **70B 級以上模型**（權重 40GB+），必須使用 **A100（80GB）** 或 **G4（96GB）**。
+
+### 2. Colab 方案、配額與計費限制
+- **按開機時數計費，非按 Token 計費**：
+  - 只要 Colab VM 還在運作，即使完全沒有發送推論請求，Compute Units 仍會持續扣除。
+  - **關閉本機通道（Ctrl+C）不會停止雲端 VM**，用完務必執行 `stop_colab.ps1` 或 `colab stop -s <session>` 釋放機器。
+- **免費版 vs 付費方案月度估算（以 `gemma4:31b` Output Token 計）**：
+  | 方案 | 月費 / 額度 | 建議 GPU | 每小時耗率 | 每月可開時長 | 滿載連續上限 | 日常互動量（20% 佔空比） |
+  | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+  | **Free 免費版** | \$0（浮動配額） | T4 16GB | 0（易冷卻） | ~30 – 60 hr | ~32萬 – 65萬 | ~6萬 – 13萬（極卡，不推薦） |
+  | **Colab Pro** | \$9.99 / 100 CU | **L4 24GB** | **2.73 CU/hr**（實測） | **~36.6 hr** | ~200萬 – 260萬 | ~40萬 – 52萬 |
+  | **Colab Pro** | \$9.99 / 100 CU | G4 / A100 | ~10 – 12 CU/hr | ~7 – 15 hr | ~160萬 – 350萬 | ~32萬 – 70萬 |
+  | **Colab Pro+** | \$49.99 / 600 CU | **L4 24GB** | **2.73 CU/hr**（實測） | **~220 hr** | ~1,200萬 – 1,600萬 | ~240萬 – 320萬 |
+  | **Colab Pro+** | \$49.99 / 600 CU | G4 / A100 | ~10 – 12 CU/hr | ~50 – 60 hr | ~1,170萬 – 1,400萬 | ~230萬 – 280萬 |
+  *(Compute Units 依 Google 官方規則於發放後 90 天到期；GPU 耗率由 Google 動態調整，可用 `colab usage` 查看即時費率。)*
+- **尖峰時段機房滿載**：高階卡（`A100` / `G4` / `H100`）受帳號方案與區域容量影響，尖峰時段可能回傳 `HTTP 503` 無法配發，需改用 `L4` 或離峰重試。
+
+### 3. 平台與網路架構限制
+- **暫存環境（Ephemeral VM）**：Colab 關機後 VM 磁碟會重置，已下載的模型會清空，下次開機需重新 `ollama pull`（Colab 機房頻寬高，拉 20GB 模型通常僅約 1 分鐘）。
+- **連線時長與閒置回收**：免費版單次上限 12 小時且閒置約 60–90 分鐘斷線；付費版仍受 Colab 連線生命週期管制（Pro+ 支援最長 24 小時背景執行）。
+- **SSH 併發上限**：單一 Colab Runtime 同時允許的 SSH 連線數有限（通常上限 5 條）；若異常斷線殘留導致 `HTTP 429`，需清理舊連線或重啟 Session。
+- **預設僅限本機存取**：通道預設綁定 `127.0.0.1`，僅供同一台電腦使用。若要分享給同區網裝置，可加 `-Bind 0.0.0.0`（請自行確認防火牆安全）；若需公網 HTTPS 存取，建議另接 Cloudflare Tunnel / Tailscale 並加上 Bearer API Key 驗證層。
+- **非官方保證相容**：`google-colab-cli` 上游目前宣告僅正式支援 Linux / macOS，若未來 Google 調整 `/colab/ssh` WebSocket 協定或 CLI 內部函式，本橋接器可能需要同步更新。
+
+### 4. 模型行為與合規提醒
+- **Gemma 4 思考模式（Thinking Tokens）**：`gemma4:31b` 預設先輸出內部推理再產生最終答案，呼叫 OpenAI `/v1/chat/completions` 時建議設定 `max_tokens >= 1024`，否則可能因推理耗盡配額導致回傳空字串；簡單任務可改用 Ollama `/api/chat` 並傳入 `"think": false`。
+- **服務條款**：請遵守 [Google Colab Terms of Service](https://research.google.com/colaboratory/tos_v6.html)，僅作個人開發與研究使用，勿濫用免費方案長期掛載公開代理服務。
+
+---
+
+## 三、檔案結構
+
+| 檔案 | 說明 |
+| :--- | :--- |
+| `colab_ssh_bridge.py` | 本機非同步 Tornado TCP ↔ Colab SSH WebSocket 橋接與 Port Forward 主程式（含自動產生專鑰與斷線重連） |
+| `setup_ollama.py` | 遠端 Colab VM 自動化部署腳本（安裝 Ollama、依 VRAM 調校參數、串流顯示模型下載進度） |
+| `start_colab.ps1` | Windows 一鍵全流程啟動腳本（自動依序嘗試 `A100 -> G4 -> L4`、部署模型並建立通道） |
+| `start_tunnel.ps1` | 僅啟動 / 重啟本機加密通道（支援自訂 `-LocalPort`、`-RemotePort`、`-Bind`） |
+| `stop_colab.ps1` | 一鍵關閉遠端 Colab VM 並檢查剩餘點數（停止計費） |
+
+---
+
+## 四、快速開始（Windows）
+
+### 1. 前置需求
+- 本機已安裝 [uv](https://docs.astral.sh/uv/)、Windows 內建 OpenSSH (`ssh` / `ssh-keygen`)
+- 擁有 Google Colab 帳號（建議 **Colab Pro / Pro+** 以使用 L4 / A100 / G4）
+- （選用）本機已安裝 [Ollama CLI](https://ollama.com/) 以便直接用 `ollama run`
+
+### 2. 安裝官方 `google-colab-cli` 並登入一次
+```powershell
+uv tool install google-colab-cli
+uv tool update-shell
+# 重新開啟終端機後執行一次 OAuth 登入（憑證會加密存於本機 Keyring）
+colab whoami
+```
+
+### 3. 一鍵開機、部署並接出算力
+```powershell
+# 預設自動嘗試 A100 -> G4 -> L4，部署 gemma4:31b 並轉發到 http://127.0.0.1:11434
+.\start_colab.ps1
+
+# 或指定只開 L4（最省點數）與其他模型
+.\start_colab.ps1 -GpuPreference L4 -Model qwen3:32b
+```
+
+### 4. 驗證與使用
+通道啟動後，本機 `http://127.0.0.1:11434` 即代表雲端 Colab GPU 上的 Ollama：
+```powershell
+# 查看遠端模型與 GPU 載入比例（應顯示 100% GPU）
+ollama ps
+
+# 直接在終端機對話
+ollama run gemma4:31b --verbose
+
+# 隨時拉取並切換其他模型（直接下載至 Colab 236GB 硬碟）
+ollama pull gemma4:26b
+ollama run gemma4:26b
+```
+
+Python OpenAI SDK 範例：
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://127.0.0.1:11434/v1", api_key="ollama")
+resp = client.chat.completions.create(
+    model="gemma4:31b",
+    messages=[{"role": "user", "content": "用繁體中文簡短介紹你自己"}],
+    max_tokens=1024,
+)
+print(resp.choices[0].message.content)
+```
+
+### 5. 轉發其他服務（vLLM / ComfyUI / Gradio）
+```powershell
+# 範例：將 Colab 遠端 8000 (vLLM) 或 8188 (ComfyUI) 接回本機
+.\start_tunnel.ps1 -LocalPort 8000 -RemotePort 8000
+.\start_tunnel.ps1 -LocalPort 8188 -RemotePort 8188
+```
+
+### 6. 用完務必關機停扣點
+```powershell
+.\stop_colab.ps1
+```
+
+---
+
+## 五、常見問題（FAQ）
+
+- **Q：本機 `11434` 埠已經被本機 Ollama 佔用怎麼辦？**
+  啟動通道時改用其他本機埠即可，例如 `.\start_tunnel.ps1 -LocalPort 11435 -RemotePort 11434`，呼叫時改連 `http://127.0.0.1:11435`（或設定 `$env:OLLAMA_HOST="http://127.0.0.1:11435"`）。
+- **Q：遇到 `HTTP 429`（SSH session limit reached）怎麼辦？**
+  代表遠端殘留舊 SSH 連線，可先關掉多餘的 `start_tunnel.ps1` 視窗，或執行 `colab exec -s gemma4` 清理殘留 `sshd` 子行程後重連。
+- **Q：怎麼確認目前還在不在扣點？**
+  執行 `colab usage` 與 `colab sessions`，確認 `Active assignments: 0` 且 `Usage rate: 0.00/hr` 即代表已完全停止計費。
