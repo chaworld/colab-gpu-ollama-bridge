@@ -131,10 +131,12 @@ flowchart LR
 | `AGENTS.md` | 通用 Coding Agent 全自動操作手冊（明確規範「人只負責登入」） |
 | `CLAUDE.md` | Claude Code 專用入口檔案（對應 `AGENTS.md`） |
 | `.agents/skills/colab-gpu-bridge/SKILL.md` | 標準 Agent Skill 定義檔，供支援 Skills 的 Coding Agent 自動探索載入 |
-| `agent_bootstrap.py` | 零外部依賴跨平台（Windows/macOS/Linux）自動化調度 CLI（`check` / `provision` / `tunnel` / `verify` / `stop`） |
+| `agent_bootstrap.py` | 零外部依賴跨平台（Windows/macOS/Linux）自動化調度 CLI（支援 `--backend ollama` 與 `--backend vllm`） |
 | `colab_ssh_bridge.py` | 本機非同步 Tornado TCP ↔ Colab SSH WebSocket 橋接與 Port Forward 主程式（含自動產生專鑰與斷線重連） |
-| `setup_ollama.py` | 遠端 Colab VM 自動化部署腳本（安裝 Ollama、依 VRAM 調校參數、串流顯示模型下載進度） |
-| `start_colab.ps1` | Windows 一鍵全流程啟動腳本（自動依序嘗試 `A100 -> G4 -> L4`、部署模型並建立通道） |
+| `setup_ollama.py` | 遠端 Colab Ollama 自動化部署腳本（依 VRAM 調校參數、串流顯示模型下載進度） |
+| `setup_vllm.py` | 遠端 Colab vLLM nightly 自動化部署腳本（預設 `Muse-Glimmer-1.5-30B`，自動依 GPU 架構選 NVFP4 + DFlash-2 / BF16 / Marlin 4-bit，開啟 `muse_glimmer` Tool & Reasoning Parser） |
+| `start_colab.ps1` | Windows 一鍵 Ollama 全流程啟動腳本（`A100 -> G4 -> L4` + `11434` 通道） |
+| `start_vllm.ps1` | Windows 一鍵 vLLM（Coding LLM）全流程啟動腳本（`G4 -> A100 -> L4` + `8000` 通道） |
 | `start_tunnel.ps1` | Windows 獨立啟動／重啟本機加密通道（支援自訂 `-LocalPort`、`-RemotePort`、`-Bind`） |
 | `stop_colab.ps1` | Windows 一鍵關閉遠端 Colab VM 並檢查剩餘點數（停止計費） |
 
@@ -191,16 +193,35 @@ resp = client.chat.completions.create(
 print(resp.choices[0].message.content)
 ```
 
-### 5. 轉發其他服務（vLLM / ComfyUI / Gradio）
+### 5. 部署 Coding LLM（vLLM 滿血版，支援 `Muse-Glimmer-1.5-30B`）
+若要啟用原生 Tool Calling Parser、Reasoning Parser、長 Context 與 Blackwell NVFP4 + DFlash-2 加速，請使用 **vLLM 後端**（自動建立獨立 `/opt/vllm-venv` 安裝 `vllm` nightly 避免套件衝突）：
+
 ```powershell
-# 範例：將 Colab 遠端 8000 (vLLM) 或 8188 (ComfyUI) 接回本機
-.\start_tunnel.ps1 -LocalPort 8000 -RemotePort 8000
+# 一鍵啟動（優先嘗試 G4 96GB Blackwell -> A100 -> L4，並將 8000 埠加密轉回本機）
+.\start_vllm.ps1
+
+# 或使用跨平台 agent_bootstrap.py
+python agent_bootstrap.py provision -s muse --backend vllm --gpus G4,A100,L4 --served-name muse-glimmer-1.5
+python agent_bootstrap.py tunnel -s muse --local-port 8000 --remote-port 8000
+python agent_bootstrap.py verify --backend vllm --local-port 8000 --model muse-glimmer-1.5
+```
+
+- **自動硬體適配**：
+  - **G4（96GB Blackwell）**：自動載入 `meta-models/Muse-Glimmer-1.5-30B-NVFP4`（17.4 GB）+ `DFlash-2` 加速草稿模型，開 **128K Context**。
+  - **A100 80GB**：自動載入全精度 BF16（`meta-models/Muse-Glimmer-1.5-30B`，59.6 GB），開 **64K Context**。
+  - **A100 40GB / L4 24GB**：自動以 vLLM Marlin W4A16 載入 `NVFP4`（17.4 GB），開 **32K / 16K Context**。
+- **接入 Coding Agent（Cline / Roo Code / Continue / OpenAI SDK）**：Base URL 填 `http://127.0.0.1:8000/v1`、Model 填 `muse-glimmer-1.5`。
+
+### 6. 轉發其他服務（ComfyUI / Gradio / 自訂 API）
+```powershell
+# 範例：將 Colab 遠端 8188 (ComfyUI) 或 7860 (Gradio) 接回本機
 .\start_tunnel.ps1 -LocalPort 8188 -RemotePort 8188
 ```
 
-### 6. 用完務必關機停扣點
+### 7. 用完務必關機停扣點
 ```powershell
-.\stop_colab.ps1
+.\stop_colab.ps1              # 關閉預設 gemma4 session
+.\stop_colab.ps1 -Session muse # 關閉 vLLM muse session
 ```
 
 ---

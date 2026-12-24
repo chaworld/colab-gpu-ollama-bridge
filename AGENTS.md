@@ -56,11 +56,16 @@ python agent_bootstrap.py check
      - 若使用者要最強算力／最速／長 Context：使用 `--gpus A100,G4,L4`（若機房 503 滿載會自動降級到下一個可用 GPU）。
    - **免費帳號（Compute Units == 0，僅能開 T4 16GB）**：
      - 提醒使用者 T4 只有 16GB 塞不下 `gemma4:31b`（~20GB，會掉到 CPU 僅 2–4 tok/s），詢問是否改跑較適合 16GB 的模型（如 `gemma4:12b` 或 `qwen3:14b`），確認後以 `--gpus T4 --model <model>` 執行。
-3. 執行自動開機與遠端部署（此步驟會自動安裝 Ollama、依 VRAM 調整 `num_ctx`/`q8_0` KV Cache、並串流顯示模型下載進度）：
-   ```bash
-   python agent_bootstrap.py provision -s gemma4 --gpus A100,G4,L4 --model gemma4:31b
-   ```
-   - 注意：拉取 20GB 模型約需 1–3 分鐘，請給予足夠逾時時間，勿過早中斷。
+3. 執行自動開機與遠端部署：
+   - **Ollama 後端（預設 `gemma4:31b`，埠號 `11434`，部署最快 1–2 分鐘）**：
+     ```bash
+     python agent_bootstrap.py provision -s gemma4 --backend ollama --gpus A100,G4,L4 --model gemma4:31b
+     ```
+   - **vLLM 後端（適合 Coding LLM 如 `Muse-Glimmer-1.5-30B`，埠號 `8000`，含 Tool Calling / Reasoning Parser 與 Blackwell NVFP4 + DFlash-2 自動偵測）**：
+     ```bash
+     python agent_bootstrap.py provision -s muse --backend vllm --gpus G4,A100,L4 --served-name muse-glimmer-1.5 --timeout 600
+     ```
+   - 注意：拉取 17–20GB 模型或首次安裝 vLLM nightly 約需 2–6 分鐘，請給予足夠逾時時間，勿過早中斷。若 Colab 機房對所有 GPU 回傳 `HTTP 503`，請明確回報使用者目前機房暫時滿載並詢問是否稍後重試（可先跑一次 CPU 探測驗證非帳號問題）。
 
 ---
 
@@ -69,17 +74,25 @@ python agent_bootstrap.py check
 
 以背景常駐行程（daemon）執行：
 ```bash
+# Ollama 後端（remote-port 11434）
 python agent_bootstrap.py tunnel -s gemma4 --bind 127.0.0.1 --local-port <recommended_local_port> --remote-port 11434
+
+# vLLM 後端（remote-port 8000）
+python agent_bootstrap.py tunnel -s muse --bind 127.0.0.1 --local-port 8000 --remote-port 8000
 ```
 - 腳本會自動建立專用免密碼金鑰 `~/.ssh/id_ed25519_colab`，並內建斷線 3 秒自動重連與 25 秒 SSH 心跳。
-- 等待 log 出現 `Forwarding http://127.0.0.1:<port> -> Colab(gemma4) 127.0.0.1:11434` 即可進入驗證。
+- 等待 log 出現 `Forwarding http://127.0.0.1:<port> -> Colab(...)` 即可進入驗證。
 
 ---
 
 ### Step 5：自動端對端推論驗證並回報（全自動）
 執行：
 ```bash
-python agent_bootstrap.py verify --local-port <port> --model <model>
+# Ollama 後端
+python agent_bootstrap.py verify --backend ollama --local-port <port> --model <model>
+
+# vLLM 後端
+python agent_bootstrap.py verify --backend vllm --local-port 8000 --model muse-glimmer-1.5
 ```
 確認回傳 JSON 中：
 - `reply` 非空字串

@@ -178,19 +178,37 @@ def cmd_provision(args: argparse.Namespace) -> int:
 
     subprocess.run([colab_exe, "usage"], check=False)
 
-    setup_script = str(REPO_DIR / "setup_ollama.py")
-    cmd = [
-        colab_exe,
-        "exec",
-        "-s", args.session,
-        "--timeout", str(args.timeout),
-        "--env", f"OLLAMA_MODEL={args.model}",
-    ]
-    if args.num_ctx:
-        cmd += ["--env", f"OLLAMA_CONTEXT_LENGTH={args.num_ctx}"]
-    cmd += ["-f", setup_script]
+    if args.backend == "vllm":
+        setup_script = str(REPO_DIR / "setup_vllm.py")
+        cmd = [
+            colab_exe,
+            "exec",
+            "-s", args.session,
+            "--timeout", str(max(args.timeout, 600)),
+            "--env", f"VLLM_SERVED_NAME={args.served_name}",
+            "--env", f"VLLM_PORT={args.remote_port}",
+        ]
+        if args.model:
+            cmd += ["--env", f"VLLM_MODEL={args.model}"]
+        if args.num_ctx:
+            cmd += ["--env", f"VLLM_MAX_MODEL_LEN={args.num_ctx}"]
+        cmd += ["-f", setup_script]
+        print(f">>> Running remote vLLM setup (served_name='{args.served_name}')...", flush=True)
+    else:
+        setup_script = str(REPO_DIR / "setup_ollama.py")
+        model_name = args.model or "gemma4:31b"
+        cmd = [
+            colab_exe,
+            "exec",
+            "-s", args.session,
+            "--timeout", str(args.timeout),
+            "--env", f"OLLAMA_MODEL={model_name}",
+        ]
+        if args.num_ctx:
+            cmd += ["--env", f"OLLAMA_CONTEXT_LENGTH={args.num_ctx}"]
+        cmd += ["-f", setup_script]
+        print(f">>> Running remote Ollama setup for model '{model_name}'...", flush=True)
 
-    print(f">>> Running remote setup for model '{args.model}'...", flush=True)
     res = subprocess.run(cmd)
     return res.returncode
 
@@ -219,16 +237,55 @@ def cmd_tunnel(args: argparse.Namespace) -> int:
 
 def cmd_verify(args: argparse.Namespace) -> int:
     base = f"http://127.0.0.1:{args.local_port}"
-    result = {"base_url": base, "openai_base_url": f"{base}/v1", "model": args.model}
+    result = {
+        "backend": args.backend,
+        "base_url": base,
+        "openai_base_url": f"{base}/v1",
+        "model": args.model,
+    }
 
-    # 1. Version & loaded models
+    if args.backend == "vllm":
+        with urllib.request.urlopen(f"{base}/v1/models", timeout=15) as r:
+            models_resp = json.loads(r.read().decode("utf-8"))
+            result["installed_models"] = [m["id"] for m in models_resp.get("data", [])]
+        model_to_call = args.model or (result["installed_models"][0] if result["installed_models"] else "muse-glimmer-1.5")
+        result["model"] = model_to_call
+
+        payload = {
+            "model": model_to_call,
+            "messages": [{"role": "user", "content": "Write a 1-line Python function `add(a, b)` returning `a + b`. Keep it concise."}],
+            "max_tokens": 512,
+            "temperature": 0.2,
+        }
+        req = urllib.request.Request(
+            f"{base}/v1/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        t0 = time.time()
+        with urllib.request.urlopen(req, timeout=180) as r:
+            chat = json.loads(r.read().decode("utf-8"))
+        dt = time.time() - t0
+        usage = chat.get("usage", {})
+        comp_toks = usage.get("completion_tokens", 0)
+        msg = chat.get("choices", [{}])[0].get("message", {})
+        result["elapsed_sec"] = round(dt, 2)
+        result["prompt_tokens"] = usage.get("prompt_tokens")
+        result["completion_tokens"] = comp_toks
+        result["effective_tok_per_sec"] = round(comp_toks / dt, 1) if dt > 0 and comp_toks else None
+        result["reply"] = (msg.get("content") or "").strip()
+        if msg.get("reasoning") or msg.get("reasoning_content"):
+            result["has_reasoning"] = True
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+
+    # Ollama backend verification
     with urllib.request.urlopen(f"{base}/api/version", timeout=10) as r:
         result["ollama_version"] = json.loads(r.read().decode("utf-8")).get("version")
     with urllib.request.urlopen(f"{base}/api/tags", timeout=10) as r:
         tags = json.loads(r.read().decode("utf-8"))
         result["installed_models"] = [m["name"] for m in tags.get("models", [])]
 
-    # 2. Live generation check (think=false for fast verification)
     payload = {
         "model": args.model,
         "think": False,
@@ -251,7 +308,6 @@ def cmd_verify(args: argparse.Namespace) -> int:
     result["tok_per_sec"] = round(eval_count / eval_dur, 1) if eval_dur > 0 else None
     result["reply"] = chat.get("message", {}).get("content", "").strip()
 
-    # 3. Check GPU offload via /api/ps
     with urllib.request.urlopen(f"{base}/api/ps", timeout=10) as r:
         ps = json.loads(r.read().decode("utf-8"))
         result["running_models"] = [
@@ -285,11 +341,14 @@ def main() -> None:
 
     sub.add_parser("check", help="Inspect environment, auth status, ports, sessions, and compute units (JSON)")
 
-    p_prov = sub.add_parser("provision", help="Provision best GPU and deploy Ollama + model on Colab")
+    p_prov = sub.add_parser("provision", help="Provision best GPU and deploy Ollama or vLLM on Colab")
     p_prov.add_argument("-s", "--session", default="gemma4")
+    p_prov.add_argument("--backend", choices=["ollama", "vllm"], default="ollama")
     p_prov.add_argument("--gpus", default="A100,G4,L4", help="Comma-separated GPU fallback order")
-    p_prov.add_argument("--model", default="gemma4:31b")
-    p_prov.add_argument("--num-ctx", default=None, help="Optional OLLAMA_CONTEXT_LENGTH override")
+    p_prov.add_argument("--model", default="", help="Model name/repo (defaults to gemma4:31b for ollama, auto Muse-Glimmer-1.5 for vllm)")
+    p_prov.add_argument("--served-name", default="muse-glimmer-1.5", help="vLLM --served-model-name")
+    p_prov.add_argument("--remote-port", type=int, default=8000, help="vLLM remote port (default 8000)")
+    p_prov.add_argument("--num-ctx", default=None, help="Optional context length override")
     p_prov.add_argument("--timeout", type=int, default=300)
     p_prov.add_argument("--reuse-existing", action="store_true", help="Skip `colab new` and reuse existing session")
 
@@ -301,7 +360,8 @@ def main() -> None:
     p_tun.add_argument("-i", "--identity", default=None)
     p_tun.add_argument("-v", "--verbose", action="store_true")
 
-    p_ver = sub.add_parser("verify", help="Verify live Ollama/OpenAI API inference through local tunnel (JSON)")
+    p_ver = sub.add_parser("verify", help="Verify live inference through local tunnel (JSON)")
+    p_ver.add_argument("--backend", choices=["ollama", "vllm"], default="ollama")
     p_ver.add_argument("--local-port", type=int, default=11434)
     p_ver.add_argument("--model", default="gemma4:31b")
 
