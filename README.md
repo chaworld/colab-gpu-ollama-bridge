@@ -1,5 +1,9 @@
 # Colab GPU Ollama Bridge（將 Google Colab GPU 算力安全接回本機）
 
+自己的電腦沒有夠力的顯卡，也能用 Google Colab 的 GPU 跑大模型，並像本機服務一樣使用。
+
+Run Ollama, vLLM or your own service on a Google Colab GPU and use it from your own machine as if it were local, through Colab's official encrypted SSH tunnel. Paid Colab compute units are required.
+
 透過 Google 官方 **`google-colab-cli`** 與自研非同步 **Tornado TCP ↔ WebSocket 橋接器**，在本機直接啟動 Google Colab GPU 執行階段（`L4 / A100 / G4 / H100`），部署 Ollama（預設 `gemma4:31b`，亦支援任意 Ollama 模型或自訂埠號服務），並以 **官方 SSH 加密通道** 將算力安全轉發回本機 `http://127.0.0.1:11434`。
 
 > **使用前先確認**：Google 帳號必須有付費運算單元（Compute Units，例如 Colab Pro），免費帳號不能使用。雲端主機只要開著就會扣點，用完一定要關機。
