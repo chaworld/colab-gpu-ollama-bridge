@@ -1,5 +1,9 @@
 # Colab GPU Ollama Bridge（將 Google Colab GPU 算力安全接回本機）
 
+透過 Google 官方 **`google-colab-cli`** 與自研非同步 **Tornado TCP ↔ WebSocket 橋接器**，在本機直接啟動 Google Colab GPU 執行階段（`L4 / A100 / G4 / H100`），部署 Ollama（預設 `gemma4:31b`，亦支援任意 Ollama 模型或自訂埠號服務），並以 **官方 SSH 加密通道** 將算力安全轉發回本機 `http://127.0.0.1:11434`。
+
+> **使用前先確認**：Google 帳號必須有付費運算單元（Compute Units，例如 Colab Pro），免費帳號不能使用。雲端主機只要開著就會扣點，用完一定要關機。
+
 ## 一鍵安裝：直接複製貼給你的 Coding Agent（人只要登入）
 
 支援 **Antigravity、Claude Code、Codex、Cursor、Gemini CLI** 等任何具終端機能力的 Coding Agent，直接複製以下內容貼給你的 Agent：
@@ -8,17 +12,15 @@
 請先 clone https://github.com/chaworld/colab-gpu-ollama-bridge，閱讀裡面的 AGENTS.md 後，用 agent_bootstrap.py 幫我把 Google Colab GPU 算力接回本機跑 gemma4:31b。所有安裝與設定都請你自動完成，需要 Google 登入時，請叫我在自己的終端機執行 colab whoami，授權碼我只會貼在那個終端機，不會貼進對話；等我說完成後，你再跑一次 check。
 ```
 
-**人類實際要做的事只有 1 件**：
+**你要做的只有登入一次**，流程如下：
 1. Agent 會自動裝好 `google-colab-cli`，接著請你**在自己的終端機執行 `colab whoami` 登入** → 授權碼只貼在那個終端機，**不要貼進對話**，完成後跟 Agent 說一聲。
 2. 之後 Agent 會全自動開 GPU、部署模型、建加密通道並跑完推論測速，直接交給你可用的 `http://127.0.0.1:11434`（與 `/v1`）端點。
 3. 用完只要跟 Agent 說「**幫我關掉 Colab 停止扣點**」即可。
 
 ---
 
-透過 Google 官方 **`google-colab-cli`** 與自研非同步 **Tornado TCP ↔ WebSocket 橋接器**，在本機直接啟動 Google Colab GPU 執行階段（`L4 / A100 / G4 / H100`），部署 Ollama（預設 `gemma4:31b`，亦支援任意 Ollama 模型或自訂埠號服務），並以 **官方 SSH 加密通道** 將算力安全轉發回本機 `http://127.0.0.1:11434`。
-
-### 核心特色
-- **交給 Coding Agent 全自動設定（人只負責登入）**：內建 `AGENTS.md`、`CLAUDE.md`、標準 Agent Skill 與跨平台 `agent_bootstrap.py`，任何人把專案交給自己的 Coding Agent，就能自動裝工具、開卡、拉模型、建通道與測速，人類只需要在瀏覽器點一次 Google OAuth 授權。
+## 核心特色
+- **交給 Coding Agent 全自動設定（人只負責登入）**：內建 `AGENTS.md`、`CLAUDE.md`、標準 Agent Skill 與跨平台 `agent_bootstrap.py`，任何人把專案交給自己的 Coding Agent，就能自動裝工具、開卡、拉模型、建通道與測速，你只需要登入一次 Google。
 - **不需額外付費工具、零公網暴露**：不需 ngrok、Cloudflare Tunnel 或第三方帳號，不暴露任何公開 URL，遠端與本機皆僅監聽 `127.0.0.1`。
 - **完整支援 Windows / macOS / Linux**：補齊 `google-colab-cli` 在 Windows 下 OpenSSH `ProxyCommand` 阻塞的缺陷，並內建斷線 3 秒自動重連。
 - **同時支援 Ollama 與 OpenAI `/v1` API**：本機 `ollama run`、Python `openai` SDK、VS Code（Cline / Continue）、Open WebUI、Cherry Studio 皆可直接無縫接入。
@@ -102,10 +104,10 @@ flowchart LR
 - **付費方案月度估算（以 `gemma4:31b` Output Token 計）**：
   | 方案 | 月費 / 額度 | 建議 GPU | 每小時耗率 | 每月可開時長 | 滿載連續上限 | 日常互動量（20% 佔空比） |
   | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-  | **Colab Pro** | \$9.99 / 100 CU | **L4 24GB** | **2.73 CU/hr**（實測） | **~36.6 hr** | ~200萬 – 260萬 | ~40萬 – 52萬 |
-  | **Colab Pro** | \$9.99 / 100 CU | G4 / A100 | ~10 – 12 CU/hr | ~7 – 15 hr | ~160萬 – 350萬 | ~32萬 – 70萬 |
-  | **Colab Pro+** | \$49.99 / 600 CU | **L4 24GB** | **2.73 CU/hr**（實測） | **~220 hr** | ~1,200萬 – 1,600萬 | ~240萬 – 320萬 |
-  | **Colab Pro+** | \$49.99 / 600 CU | G4 / A100 | ~10 – 12 CU/hr | ~50 – 60 hr | ~1,170萬 – 1,400萬 | ~230萬 – 280萬 |
+  | **Colab Pro** | \$9.99 / 100 CU | **L4 24GB** | **2.73 CU/hr**（實測） | **~36.6 hr** | ~185萬 – 210萬 | ~37萬 – 42萬 |
+  | **Colab Pro** | \$9.99 / 100 CU | G4 / A100 | ~10 – 12 CU/hr | ~8 – 10 hr | ~165萬 – 270萬 | ~33萬 – 54萬 |
+  | **Colab Pro+** | \$49.99 / 600 CU | **L4 24GB** | **2.73 CU/hr**（實測） | **~220 hr** | ~1,110萬 – 1,265萬 | ~220萬 – 250萬 |
+  | **Colab Pro+** | \$49.99 / 600 CU | G4 / A100 | ~10 – 12 CU/hr | ~50 – 60 hr | ~990萬 – 1,620萬 | ~200萬 – 325萬 |
   *(Compute Units 依 Google 官方規則於發放後 90 天到期；GPU 耗率由 Google 動態調整，可用 `colab usage` 查看即時費率。)*
 - **尖峰時段機房滿載**：高階卡（`A100` / `G4` / `H100`）受帳號方案與區域容量影響，尖峰時段可能回傳 `HTTP 503` 無法配發，需改用 `L4` 或離峰重試。
 
@@ -143,9 +145,12 @@ flowchart LR
 
 ---
 
-## 四、快速開始（Windows）
+## 四、快速開始
+
+以下以 Windows 為例，macOS / Linux 的指令在本章第 8 節。
 
 ### 1. 前置需求
+- 已用 Git 下載本專案：先 `git clone https://github.com/chaworld/colab-gpu-ollama-bridge`，再 `cd colab-gpu-ollama-bridge`
 - 本機已安裝 [uv](https://docs.astral.sh/uv/)、Windows 內建 OpenSSH (`ssh` / `ssh-keygen`)
 - 擁有 Google Colab 帳號，且**付費運算單元（Compute Units）餘額大於 0**（例如 Colab Pro / Pro+），才能使用 SSH 通道與 L4 / A100 / G4
 - （選用）本機已安裝 [Ollama CLI](https://ollama.com/) 以便直接用 `ollama run`
@@ -160,6 +165,9 @@ colab whoami
 
 ### 3. 一鍵開機、部署並接出算力
 ```powershell
+# 若 PowerShell 顯示「因為這個系統上已停用指令碼執行」，先執行這行（只影響目前視窗）
+Set-ExecutionPolicy -Scope Process Bypass
+
 # 預設自動嘗試 A100 -> G4 -> L4，部署 gemma4:31b 並轉發到 http://127.0.0.1:11434
 .\start_colab.ps1
 
@@ -168,7 +176,7 @@ colab whoami
 ```
 
 ### 4. 驗證與使用
-通道啟動後，本機 `http://127.0.0.1:11434` 即代表雲端 Colab GPU 上的 Ollama：
+通道會佔住目前的視窗，請保持開著，**另開一個終端機**操作。此時本機 `http://127.0.0.1:11434` 就是雲端 Colab GPU 上的 Ollama：
 ```powershell
 # 查看遠端模型與 GPU 載入比例（應顯示 100% GPU）
 ollama ps
@@ -202,9 +210,10 @@ print(resp.choices[0].message.content)
 .\start_vllm.ps1
 
 # 或使用跨平台 agent_bootstrap.py
-python agent_bootstrap.py provision -s muse --backend vllm --gpus G4,A100,L4 --served-name muse-glimmer-1.5
-python agent_bootstrap.py tunnel -s muse --local-port 8000 --remote-port 8000
-python agent_bootstrap.py verify --backend vllm --local-port 8000 --model muse-glimmer-1.5
+uv run --no-project python agent_bootstrap.py provision -s muse --backend vllm --gpus G4,A100,L4 --served-name muse-glimmer-1.5
+uv run --no-project python agent_bootstrap.py tunnel -s muse --local-port 8000 --remote-port 8000
+# 通道保持開著，另開一個終端機驗證
+uv run --no-project python agent_bootstrap.py verify --backend vllm --local-port 8000 --model muse-glimmer-1.5
 ```
 
 - **自動硬體適配**：
@@ -227,6 +236,23 @@ python agent_bootstrap.py verify --backend vllm --local-port 8000 --model muse-g
 
 部署失敗時，腳本會自動關閉剛開的 VM；要保留除錯，請用 `agent_bootstrap.py provision --keep-on-failure`（會繼續扣點）。
 
+### 8. macOS / Linux
+安裝與登入和上面第 1、2 節相同，接著執行：
+```bash
+# 開 GPU 並部署 gemma4:31b（只想開 L4 就改成 --gpus L4）
+uv run --no-project python agent_bootstrap.py provision -s gemma4 --gpus A100,G4,L4 --model gemma4:31b
+
+# 建立通道，這個視窗保持開著
+uv run --no-project python agent_bootstrap.py tunnel -s gemma4
+
+# 另開一個終端機，驗證推論
+uv run --no-project python agent_bootstrap.py verify --model gemma4:31b
+
+# 用完關機，停止扣點
+uv run --no-project python agent_bootstrap.py stop -s gemma4
+```
+沒有系統 Keyring 的 Linux（例如沒有桌面環境的主機）存不了登入憑證，`colab` 每次執行都會要求重新登入。
+
 ---
 
 ## 五、常見問題（FAQ）
@@ -234,7 +260,7 @@ python agent_bootstrap.py verify --backend vllm --local-port 8000 --model muse-g
 - **Q：本機 `11434` 埠已經被本機 Ollama 佔用怎麼辦？**
   啟動通道時改用其他本機埠即可，例如 `.\start_tunnel.ps1 -LocalPort 11435 -RemotePort 11434`，呼叫時改連 `http://127.0.0.1:11435`（或設定 `$env:OLLAMA_HOST="http://127.0.0.1:11435"`）。
 - **Q：遇到 `HTTP 429`（SSH session limit reached）怎麼辦？**
-  代表遠端殘留舊 SSH 連線，可先關掉多餘的 `start_tunnel.ps1` 視窗，或執行 `colab exec -s gemma4` 清理殘留 `sshd` 子行程後重連。
+  代表遠端殘留舊 SSH 連線，先關掉多餘的通道視窗再重連；仍然不行就執行 `colab stop -s gemma4` 關掉主機，再重新部署。
 - **Q：怎麼確認目前還在不在扣點？**
   執行 `colab usage` 與 `colab sessions`，確認 `Active assignments: 0` 且 `Usage rate: 0.00/hr` 即代表已完全停止計費。
 
