@@ -7,6 +7,7 @@ so there is no SSL thread contention and no Windows OpenSSH ProxyCommand stdio c
 import argparse
 import asyncio
 import os
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -160,6 +161,9 @@ async def run_bridge_and_forward(args: argparse.Namespace) -> int:
         "root@127.0.0.1",
     ]
 
+    if sys.platform != "win32":
+        asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
+    proc = None
     try:
         attempt = 0
         while True:
@@ -178,6 +182,9 @@ async def run_bridge_and_forward(args: argparse.Namespace) -> int:
     except (KeyboardInterrupt, asyncio.CancelledError):
         return 0
     finally:
+        if proc is not None and proc.returncode is None:
+            proc.terminate()
+            await proc.wait()
         server.close()
         await server.wait_closed()
 

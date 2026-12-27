@@ -64,7 +64,7 @@ python agent_bootstrap.py check
      ```bash
      python agent_bootstrap.py provision -s muse --backend vllm --gpus G4,A100,L4 --served-name muse-glimmer-1.5 --timeout 600
      ```
-   - 注意：拉取 17–20GB 模型或首次安裝 vLLM nightly 約需 2–6 分鐘，請給予足夠逾時時間，勿過早中斷。若 Colab 機房對所有 GPU 回傳 `HTTP 503`，請明確回報使用者目前機房暫時滿載並詢問是否稍後重試（可先跑一次 CPU 探測驗證非帳號問題）。
+   - 注意：拉取 17–20GB 模型或首次安裝 vLLM 約需 2–6 分鐘，請給予足夠逾時時間，勿過早中斷。若 Colab 機房對所有 GPU 回傳 `HTTP 503`，請明確回報使用者目前機房暫時滿載並詢問是否稍後重試（可先跑一次 CPU 探測驗證非帳號問題）。
 
 ---
 

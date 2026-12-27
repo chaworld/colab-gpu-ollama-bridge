@@ -134,7 +134,7 @@ flowchart LR
 | `agent_bootstrap.py` | 零外部依賴跨平台（Windows/macOS/Linux）自動化調度 CLI（支援 `--backend ollama` 與 `--backend vllm`） |
 | `colab_ssh_bridge.py` | 本機非同步 Tornado TCP ↔ Colab SSH WebSocket 橋接與 Port Forward 主程式（含自動產生專鑰與斷線重連） |
 | `setup_ollama.py` | 遠端 Colab Ollama 自動化部署腳本（依 VRAM 調校參數、串流顯示模型下載進度） |
-| `setup_vllm.py` | 遠端 Colab vLLM nightly 自動化部署腳本（預設 `Muse-Glimmer-1.5-30B`，自動依 GPU 架構選 NVFP4 + DFlash-2 / BF16 / Marlin 4-bit，開啟 `muse_glimmer` Tool & Reasoning Parser） |
+| `setup_vllm.py` | 遠端 Colab vLLM 自動化部署腳本（預設 `Muse-Glimmer-1.5-30B`，自動依 GPU 架構選 NVFP4 + DFlash-2 / BF16 / Marlin 4-bit，開啟 `muse_glimmer` Tool & Reasoning Parser） |
 | `start_colab.ps1` | Windows 一鍵 Ollama 全流程啟動腳本（`A100 -> G4 -> L4` + `11434` 通道） |
 | `start_vllm.ps1` | Windows 一鍵 vLLM（Coding LLM）全流程啟動腳本（`G4 -> A100 -> L4` + `8000` 通道） |
 | `start_tunnel.ps1` | Windows 獨立啟動／重啟本機加密通道（支援自訂 `-LocalPort`、`-RemotePort`、`-Bind`） |
@@ -195,7 +195,7 @@ print(resp.choices[0].message.content)
 ```
 
 ### 5. 部署 Coding LLM（vLLM 滿血版，支援 `Muse-Glimmer-1.5-30B`）
-若要啟用原生 Tool Calling Parser、Reasoning Parser、長 Context 與 Blackwell NVFP4 + DFlash-2 加速，請使用 **vLLM 後端**（自動建立獨立 `/opt/vllm-venv` 安裝 `vllm` nightly 避免套件衝突）：
+若要啟用原生 Tool Calling Parser、Reasoning Parser、長 Context 與 Blackwell NVFP4 + DFlash-2 加速，請使用 **vLLM 後端**（自動建立獨立 `/opt/vllm-venv` 安裝 `vllm` 正式版（0.36.0 以上）避免套件衝突）：
 
 ```powershell
 # 一鍵啟動（優先嘗試 G4 96GB Blackwell -> A100 -> L4，並將 8000 埠加密轉回本機）

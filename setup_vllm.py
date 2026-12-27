@@ -1,4 +1,4 @@
-"""Install vLLM nightly in an isolated uv venv on Colab and serve a Coding LLM (default: Muse Glimmer 1.5 30B).
+"""Install vLLM in an isolated uv venv on Colab and serve a Coding LLM (default: Muse Glimmer 1.5 30B).
 
 Environment overrides (pass via `colab exec --env KEY=VAL`):
   - VLLM_MODEL             (default: auto-selected by GPU arch/VRAM for Muse-Glimmer-1.5-30B)
@@ -10,7 +10,7 @@ Environment overrides (pass via `colab exec --env KEY=VAL`):
   - VLLM_GPU_MEM_UTIL      (default: 0.90)
   - VLLM_TOOL_PARSER       (default: muse_glimmer for Muse-Glimmer models, else empty)
   - VLLM_REASONING_PARSER  (default: muse_glimmer for Muse-Glimmer models, else empty)
-  - VLLM_NIGHTLY           (default: 1 — required for Muse Glimmer 1.5 PR #75696 until v0.36 stable)
+  - VLLM_NIGHTLY           (default: 0 — stable; Muse Glimmer 1.5 parsers ship since v0.36.0. Set 1 for nightly)
   - HF_TOKEN               (optional, only needed for gated Hugging Face repos)
 """
 
@@ -76,7 +76,7 @@ served_name = os.environ.get("VLLM_SERVED_NAME", "muse-glimmer-1.5").strip()
 port = int(os.environ.get("VLLM_PORT", "8000"))
 kv_dtype = os.environ.get("VLLM_KV_CACHE_DTYPE", "auto").strip()
 gpu_mem_util = os.environ.get("VLLM_GPU_MEM_UTIL", "").strip()
-use_nightly = os.environ.get("VLLM_NIGHTLY", "1").strip() == "1"
+use_nightly = os.environ.get("VLLM_NIGHTLY", "0").strip() == "1"
 
 # Auto-pick best checkpoint and safe limits for this GPU
 enforce_eager = False
@@ -147,10 +147,10 @@ if not os.path.exists(vllm_bin):
             f"{uv_bin} pip install --python {venv_py} --pre "
             "--extra-index-url https://wheels.vllm.ai/nightly "
             "--index-strategy unsafe-best-match "
-            "vllm hf_transfer"
+            "vllm"
         )
     else:
-        run_stream(f"{uv_bin} pip install --python {venv_py} vllm hf_transfer")
+        run_stream(f"{uv_bin} pip install --python {venv_py} 'vllm>=0.36.0'")
 
 # Print installed vLLM & torch versions
 run_stream(
@@ -190,8 +190,7 @@ if enable_dflash and drafter_model:
     cmd += ["--speculative-config", spec_cfg]
 
 env = os.environ.copy()
-env["HF_HUB_ENABLE_HF_TRANSFER"] = "1"
-env["VLLM_USAGE_STATS_DISABLED"] = "1"
+env["VLLM_NO_USAGE_STATS"] = "1"
 
 log_path = "/tmp/vllm.log"
 print(">>> Launching:", " ".join(cmd), flush=True)

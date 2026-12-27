@@ -11,6 +11,7 @@ import os
 import platform
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -263,7 +264,13 @@ def cmd_tunnel(args: argparse.Namespace) -> int:
         cmd += ["-i", args.identity]
     if args.verbose:
         cmd += ["-v"]
-    return subprocess.call(cmd)
+    proc = subprocess.Popen(cmd)
+    # Pass a kill on, so stopping this process never leaves the tunnel running.
+    signal.signal(signal.SIGTERM, lambda *_: proc.terminate())
+    try:
+        return proc.wait()
+    except KeyboardInterrupt:
+        return proc.wait()
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
@@ -294,7 +301,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
             headers={"Content-Type": "application/json"},
         )
         t0 = time.time()
-        with urllib.request.urlopen(req, timeout=180) as r:
+        with urllib.request.urlopen(req, timeout=600) as r:
             chat = json.loads(r.read().decode("utf-8"))
         dt = time.time() - t0
         usage = chat.get("usage", {})
@@ -331,7 +338,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
         headers={"Content-Type": "application/json"},
     )
     t0 = time.time()
-    with urllib.request.urlopen(req, timeout=180) as r:
+    with urllib.request.urlopen(req, timeout=600) as r:
         chat = json.loads(r.read().decode("utf-8"))
     dt = time.time() - t0
     eval_count = chat.get("eval_count", 0)
