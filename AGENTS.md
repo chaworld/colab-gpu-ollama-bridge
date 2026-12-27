@@ -54,8 +54,8 @@ python agent_bootstrap.py check
    - **付費帳號（Compute Units > 0）**：
      - 若使用者偏好省點數／長時間掛著對話：優先 `--gpus L4`（實測 ~2.73 CU/hr，24GB VRAM 可 100% GPU 跑 31B）。
      - 若使用者要最強算力／最速／長 Context：使用 `--gpus A100,G4,L4`（若機房 503 滿載會自動降級到下一個可用 GPU）。
-   - **免費帳號（Compute Units == 0，僅能開 T4 16GB）**：
-     - 提醒使用者 T4 只有 16GB 塞不下 `gemma4:31b`（~20GB，會掉到 CPU 僅 2–4 tok/s），詢問是否改跑較適合 16GB 的模型（如 `gemma4:12b` 或 `qwen3:14b`），確認後以 `--gpus T4 --model <model>` 執行。
+   - **沒有付費運算單元（Compute Units == 0）**：停止，不要開機或建立通道。
+     - 告知使用者：Colab FAQ 規定，沒有付費運算單元餘額時不能用 SSH 遠端控制，需先購買運算單元或訂閱 Colab Pro 才能繼續。
 3. 執行自動開機與遠端部署：
    - **Ollama 後端（預設 `gemma4:31b`，埠號 `11434`，部署最快 1–2 分鐘）**：
      ```bash

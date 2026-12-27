@@ -19,7 +19,7 @@
 
 ### 核心特色
 - **交給 Coding Agent 全自動設定（人只負責登入）**：內建 `AGENTS.md`、`CLAUDE.md`、標準 Agent Skill 與跨平台 `agent_bootstrap.py`，任何人把專案交給自己的 Coding Agent，就能自動裝工具、開卡、拉模型、建通道與測速，人類只需要在瀏覽器點一次 Google OAuth 授權。
-- **免費、零公網暴露**：不需 ngrok、Cloudflare Tunnel 或第三方帳號，不暴露任何公開 URL，遠端與本機皆僅監聽 `127.0.0.1`。
+- **不需額外付費工具、零公網暴露**：不需 ngrok、Cloudflare Tunnel 或第三方帳號，不暴露任何公開 URL，遠端與本機皆僅監聽 `127.0.0.1`。
 - **完整支援 Windows / macOS / Linux**：補齊 `google-colab-cli` 在 Windows 下 OpenSSH `ProxyCommand` 阻塞的缺陷，並內建斷線 3 秒自動重連。
 - **同時支援 Ollama 與 OpenAI `/v1` API**：本機 `ollama run`、Python `openai` SDK、VS Code（Cline / Continue）、Open WebUI、Cherry Studio 皆可直接無縫接入。
 - **VRAM 自動調校**：遠端部署腳本會依偵測到的 GPU 記憶體自動調整 Context 長度、Flash Attention 與 `q8_0` KV Cache，讓 `gemma4:31b`（~20 GB）可在 24GB L4 上以 **100% GPU 零 CPU 溢位** 穩定執行。
@@ -89,7 +89,6 @@ flowchart LR
 - **`gemma4:31b`（Q4_K_M）權重約 20 GB**，各 GPU 實際表現如下：
   | GPU | 可用 VRAM | `gemma4:31b` 運行狀態 | 建議 Context 上限 | 持續生成速度估算 |
   | :--- | :--- | :--- | :--- | :--- |
-  | **T4（免費版）** | 16 GB | **無法完整載入**，需 CPU 混跑（極慢） | 4K（不推薦跑 31B） | ~2 – 4 tok/s |
   | **L4（Pro）** | 24 GB（~22.5 GiB） | **100% GPU**（實測佔 21.0 GiB） | **8K**（需開 FlashAttn + `q8_0` KV + 單路並行） | ~14 – 16 tok/s（短句突發 23–30 tok/s） |
   | **A100（Pro/Pro+）** | 40 GB / 80 GB | 100% GPU，餘裕充足 | 32K – 64K | ~55 – 75 tok/s |
   | **G4（RTX PRO 6000）** | 96 GB | 100% GPU，可長 Context 或多併發 | 64K+ | ~55 – 75 tok/s（單路） |
@@ -100,10 +99,9 @@ flowchart LR
 - **按開機時數計費，非按 Token 計費**：
   - 只要 Colab VM 還在運作，即使完全沒有發送推論請求，Compute Units 仍會持續扣除。
   - **關閉本機通道（Ctrl+C）不會停止雲端 VM**，用完務必執行 `stop_colab.ps1` 或 `colab stop -s <session>` 釋放機器。
-- **免費版 vs 付費方案月度估算（以 `gemma4:31b` Output Token 計）**：
+- **付費方案月度估算（以 `gemma4:31b` Output Token 計）**：
   | 方案 | 月費 / 額度 | 建議 GPU | 每小時耗率 | 每月可開時長 | 滿載連續上限 | 日常互動量（20% 佔空比） |
   | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-  | **Free 免費版** | \$0（浮動配額） | T4 16GB | 0（易冷卻） | ~30 – 60 hr | ~32萬 – 65萬 | ~6萬 – 13萬（極卡，不推薦） |
   | **Colab Pro** | \$9.99 / 100 CU | **L4 24GB** | **2.73 CU/hr**（實測） | **~36.6 hr** | ~200萬 – 260萬 | ~40萬 – 52萬 |
   | **Colab Pro** | \$9.99 / 100 CU | G4 / A100 | ~10 – 12 CU/hr | ~7 – 15 hr | ~160萬 – 350萬 | ~32萬 – 70萬 |
   | **Colab Pro+** | \$49.99 / 600 CU | **L4 24GB** | **2.73 CU/hr**（實測） | **~220 hr** | ~1,200萬 – 1,600萬 | ~240萬 – 320萬 |
@@ -113,14 +111,15 @@ flowchart LR
 
 ### 3. 平台與網路架構限制
 - **暫存環境（Ephemeral VM）**：Colab 關機後 VM 磁碟會重置，已下載的模型會清空，下次開機需重新 `ollama pull`（Colab 機房頻寬高，拉 20GB 模型通常僅約 1 分鐘）。
-- **連線時長與閒置回收**：免費版單次上限 12 小時且閒置約 60–90 分鐘斷線；付費版仍受 Colab 連線生命週期管制（Pro+ 支援最長 24 小時背景執行）。
+- **連線時長與閒置回收**：付費版仍受 Colab 連線生命週期管制（Pro+ 支援最長 24 小時背景執行）。
 - **SSH 併發上限**：單一 Colab Runtime 同時允許的 SSH 連線數有限（通常上限 5 條）；若異常斷線殘留導致 `HTTP 429`，需清理舊連線或重啟 Session。
-- **預設僅限本機存取**：通道預設綁定 `127.0.0.1`，僅供同一台電腦使用。若要分享給同區網裝置，可加 `-Bind 0.0.0.0`（請自行確認防火牆安全）；若需公網 HTTPS 存取，建議另接 Cloudflare Tunnel / Tailscale 並加上 Bearer API Key 驗證層。
+- **預設僅限本機存取**：通道預設綁定 `127.0.0.1`，僅供同一台電腦使用。若要分享給同區網裝置，可加 `-Bind 0.0.0.0`（請自行確認防火牆安全）。
 - **非官方保證相容**：`google-colab-cli` 上游目前宣告僅正式支援 Linux / macOS，若未來 Google 調整 `/colab/ssh` WebSocket 協定或 CLI 內部函式，本橋接器可能需要同步更新。
 
 ### 4. 模型行為與合規提醒
 - **Gemma 4 思考模式（Thinking Tokens）**：`gemma4:31b` 預設先輸出內部推理再產生最終答案，呼叫 OpenAI `/v1/chat/completions` 時建議設定 `max_tokens >= 1024`，否則可能因推理耗盡配額導致回傳空字串；簡單任務可改用 Ollama `/api/chat` 並傳入 `"think": false`。
-- **服務條款**：請遵守 [Google Colab Terms of Service](https://research.google.com/colaboratory/tos_v6.html)，僅作個人開發與研究使用，勿濫用免費方案長期掛載公開代理服務。
+- **必須有付費運算單元**：本專案走 SSH 通道，而 [Colab FAQ](https://research.google.com/colaboratory/faq.html) 規定，沒有付費運算單元（Compute Units）餘額時不能用 SSH 等遠端控制，執行階段可能被直接終止。請先確認餘額大於 0 再使用，免費帳號請勿使用本專案。
+- **服務條款**：請遵守 [Google Colab Terms of Service](https://research.google.com/colaboratory/tos_v6.html)，僅作個人開發與研究使用，不要拿來對外提供服務。
 
 ---
 
@@ -146,7 +145,7 @@ flowchart LR
 
 ### 1. 前置需求
 - 本機已安裝 [uv](https://docs.astral.sh/uv/)、Windows 內建 OpenSSH (`ssh` / `ssh-keygen`)
-- 擁有 Google Colab 帳號（建議 **Colab Pro / Pro+** 以使用 L4 / A100 / G4）
+- 擁有 Google Colab 帳號，且**付費運算單元（Compute Units）餘額大於 0**（例如 Colab Pro / Pro+），才能使用 SSH 通道與 L4 / A100 / G4
 - （選用）本機已安裝 [Ollama CLI](https://ollama.com/) 以便直接用 `ollama run`
 
 ### 2. 安裝官方 `google-colab-cli` 並登入一次
