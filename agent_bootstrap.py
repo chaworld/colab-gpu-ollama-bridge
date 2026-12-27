@@ -311,6 +311,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
         return 0
 
     # Ollama backend verification
+    args.model = args.model or "gemma4:31b"
+    result["model"] = args.model
     with urllib.request.urlopen(f"{base}/api/version", timeout=10) as r:
         result["ollama_version"] = json.loads(r.read().decode("utf-8")).get("version")
     with urllib.request.urlopen(f"{base}/api/tags", timeout=10) as r:
@@ -395,7 +397,7 @@ def main() -> None:
     p_ver = sub.add_parser("verify", help="Verify live inference through local tunnel (JSON)")
     p_ver.add_argument("--backend", choices=["ollama", "vllm"], default="ollama")
     p_ver.add_argument("--local-port", type=int, default=11434)
-    p_ver.add_argument("--model", default="gemma4:31b")
+    p_ver.add_argument("--model", default="", help="Defaults to gemma4:31b for ollama, first served model for vllm")
 
     p_stop = sub.add_parser("stop", help="Stop Colab VM session to halt compute-unit billing")
     p_stop.add_argument("-s", "--session", default="gemma4")

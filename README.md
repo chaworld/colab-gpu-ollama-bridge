@@ -15,7 +15,7 @@
 
 ---
 
-透過 Google 官方 **`google-colab-cli`** 與自研非同步 **Tornado TCP ↔ WebSocket 橋接器**，在本機直接啟動 Google Colab GPU 執行階段（`L4 / A100 / G4 / H100`），部署 Ollama（預設 `gemma4:31b`，亦支援任意 Ollama 模型或自訂埠號服務），並以 **SSH 加密的官方 SSH 通道** 將算力安全轉發回本機 `http://127.0.0.1:11434`。
+透過 Google 官方 **`google-colab-cli`** 與自研非同步 **Tornado TCP ↔ WebSocket 橋接器**，在本機直接啟動 Google Colab GPU 執行階段（`L4 / A100 / G4 / H100`），部署 Ollama（預設 `gemma4:31b`，亦支援任意 Ollama 模型或自訂埠號服務），並以 **官方 SSH 加密通道** 將算力安全轉發回本機 `http://127.0.0.1:11434`。
 
 ### 核心特色
 - **交給 Coding Agent 全自動設定（人只負責登入）**：內建 `AGENTS.md`、`CLAUDE.md`、標準 Agent Skill 與跨平台 `agent_bootstrap.py`，任何人把專案交給自己的 Coding Agent，就能自動裝工具、開卡、拉模型、建通道與測速，人類只需要在瀏覽器點一次 Google OAuth 授權。
