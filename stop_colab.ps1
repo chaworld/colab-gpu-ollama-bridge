@@ -7,7 +7,7 @@ function Resolve-ColabExe {
     if ($cmd) { return $cmd.Source }
     $fallback = Join-Path $env:USERPROFILE ".local\bin\colab.exe"
     if (Test-Path $fallback) { return $fallback }
-    throw "Could not find colab CLI. Please run: uv tool install google-colab-cli"
+    throw "Could not find colab CLI. Please run: uv tool install google-colab-cli==0.8.1"
 }
 
 $colab = Resolve-ColabExe

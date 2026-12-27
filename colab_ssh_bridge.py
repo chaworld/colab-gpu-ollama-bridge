@@ -21,15 +21,11 @@ from colab_cli.commands import ssh as colab_ssh
 def ensure_ssh_key(identity_path: str) -> str:
     """Ensure a dedicated passwordless Ed25519 key exists for Colab SSH sessions."""
     key_path = Path(os.path.expanduser(identity_path))
-    pub_path = key_path.with_suffix(key_path.suffix + ".pub")
-    if key_path.exists() and pub_path.exists():
+    # Never touch an existing private key; colab-cli derives a missing .pub itself.
+    if key_path.exists():
         return str(key_path)
 
     key_path.parent.mkdir(parents=True, exist_ok=True)
-    if key_path.exists():
-        key_path.unlink()
-    if pub_path.exists():
-        pub_path.unlink()
 
     print(f"[bridge] Generating dedicated passwordless Ed25519 key: {key_path}", flush=True)
     subprocess.run(
@@ -121,6 +117,8 @@ async def bridge_client(
 
 async def run_bridge_and_forward(args: argparse.Namespace) -> int:
     identity = ensure_ssh_key(args.identity)
+    if args.bind not in ("127.0.0.1", "localhost", "::1"):
+        print(f"[WARN] Binding {args.bind}: anyone who can reach it can use your GPU without a password.", flush=True)
 
     server = await asyncio.start_server(
         lambda r, w: bridge_client(r, w, args.session, identity, args.verbose),

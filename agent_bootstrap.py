@@ -9,6 +9,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import shutil
 import socket
 import subprocess
@@ -154,10 +155,28 @@ def cmd_check(_args: argparse.Namespace) -> int:
     return 0
 
 
+def has_paid_units(colab_exe: Optional[str]) -> bool:
+    """Colab only allows SSH remote control with a positive paid compute-unit balance."""
+    if not colab_exe:
+        print("[ERROR] colab CLI not found. Run: uv tool install google-colab-cli==0.8.1", file=sys.stderr)
+        return False
+    try:
+        res = subprocess.run([colab_exe, "usage"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+        found = re.search(r"Current balance:\s*(-?[\d.]+)", res.stdout or "")
+    except (OSError, subprocess.TimeoutExpired):
+        found = None
+    if not found:
+        print("[ERROR] Could not read the compute-unit balance. Run `colab usage`, then retry.", file=sys.stderr)
+        return False
+    if float(found.group(1)) <= 0:
+        print("[ERROR] No paid Colab compute units: the Colab FAQ disallows SSH without them.", file=sys.stderr)
+        return False
+    return True
+
+
 def cmd_provision(args: argparse.Namespace) -> int:
     colab_exe = find_colab_exe()
-    if not colab_exe:
-        print("[ERROR] colab CLI not found. Run: uv tool install google-colab-cli", file=sys.stderr)
+    if not has_paid_units(colab_exe):
         return 1
 
     gpu_list = [g.strip().upper() for g in args.gpus.split(",") if g.strip()]
@@ -209,14 +228,26 @@ def cmd_provision(args: argparse.Namespace) -> int:
         cmd += ["-f", setup_script]
         print(f">>> Running remote Ollama setup for model '{model_name}'...", flush=True)
 
-    res = subprocess.run(cmd)
-    return res.returncode
+    rc = 1
+    try:
+        rc = subprocess.run(cmd).returncode
+    finally:
+        # A failed or interrupted setup must not leave a new VM billing in the background.
+        if rc != 0 and chosen_gpu and not args.keep_on_failure:
+            print(f">>> Setup failed; stopping session '{args.session}' to stop billing...", flush=True)
+            if subprocess.call([colab_exe, "stop", "-s", args.session]) != 0:
+                print(f"[WARN] Stop failed. STILL BILLING: run `colab stop -s {args.session}`", file=sys.stderr)
+        elif rc != 0:
+            print(f"[WARN] Session '{args.session}' is still running and billing.", file=sys.stderr)
+    return rc
 
 
 def cmd_tunnel(args: argparse.Namespace) -> int:
     colab_py = find_colab_venv_python()
     if not colab_py:
-        print("[ERROR] google-colab-cli Python venv not found. Run: uv tool install google-colab-cli", file=sys.stderr)
+        print("[ERROR] google-colab-cli Python venv not found. Run: uv tool install google-colab-cli==0.8.1", file=sys.stderr)
+        return 1
+    if not has_paid_units(find_colab_exe()):
         return 1
 
     bridge_script = str(REPO_DIR / "colab_ssh_bridge.py")
@@ -351,6 +382,7 @@ def main() -> None:
     p_prov.add_argument("--num-ctx", default=None, help="Optional context length override")
     p_prov.add_argument("--timeout", type=int, default=300)
     p_prov.add_argument("--reuse-existing", action="store_true", help="Skip `colab new` and reuse existing session")
+    p_prov.add_argument("--keep-on-failure", action="store_true", help="Keep a new VM running (and billing) if setup fails")
 
     p_tun = sub.add_parser("tunnel", help="Start encrypted Colab SSH port-forwarding tunnel")
     p_tun.add_argument("-s", "--session", default="gemma4")

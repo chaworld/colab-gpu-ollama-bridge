@@ -7,7 +7,8 @@
 當使用者請你協助設定、啟動、切換模型或關閉 Google Colab GPU 算力橋接時，**由你（Agent）自動完成所有安裝、設定、開機、部署、建通道與驗證步驟**；**唯一需要人類介入的環節只有「首次 Google OAuth 授權登入」**（以及確認是否改用小模型／選擇 GPU 預算，若使用者未明確說明）。
 
 **嚴禁行為**：
-- 絕對不要嘗試繞過或自動化 Google 帳號登入與 OAuth 同意畫面；必須把授權連結交給人類親自操作並貼回授權碼。
+- 絕對不要嘗試繞過或自動化 Google 帳號登入與 OAuth 同意畫面；必須由使用者在自己的終端機執行 `colab whoami` 親自登入。
+- 絕對不要要求使用者把授權碼貼進對話：這組授權包含 Google Cloud 與部分 Google Drive 權限。
 - 絕對不要把使用者的 OAuth Token、授權碼、SSH 私鑰或 `sessions.json` 寫入此倉庫或印到公開紀錄中。
 - 絕對不要在未告知使用者費用的情況下重複開啟多個閒置 GPU VM（先檢查 `sessions`）。
 
@@ -25,7 +26,7 @@ python agent_bootstrap.py check
    - Windows：`powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
    - macOS / Linux：`curl -LsSf https://astral.sh/uv/install.sh | sh`
 2. **若 `colab_exe` 或 `colab_venv_python` 為 `null`**：
-   - 執行：`uv tool install google-colab-cli`
+   - 執行：`uv tool install google-colab-cli==0.8.1`
    - 完成後再跑一次 `python agent_bootstrap.py check` 確認已偵測到 `colab_exe` 與 `colab_venv_python`。
 3. **檢查本機連接埠**：
    - 記下 JSON 中的 `recommended_local_port`（若本機已有 Ollama 佔用 `11434`，會自動建議 `11435`，避免衝突；除非使用者正在重連同一條現有通道）。
@@ -36,13 +37,11 @@ python agent_bootstrap.py check
 查看 Step 1 JSON 的 `authenticated`：
 - 若 **`authenticated == true`**：**完全跳過本步驟**，直接進 Step 3！
 - 若 **`authenticated == false`**：
-  1. 在背景（可傳入 stdin 的互動任務）啟動 `colab whoami`。
-  2. 指令會印出一段 `https://accounts.google.com/o/oauth2/auth?...` 連結，並停在 `Enter the authorization code:` 等待輸入。
-  3. **立刻暫停操作**，把該完整授權連結（不要包在反引號內，讓使用者可以直接點擊）提供給使用者，請使用者：
-     - 用瀏覽器登入自己的 Google Colab 帳號並點選允許
-     - 將頁面顯示的 **授權碼（authorization code）** 複製貼回對話框
-  4. 收到人類貼回的授權碼後，送入 `colab whoami` 的 stdin（尾端補換行 `\n`），確認回傳 `Auth provider: oauth2` 且 exit code 為 `0`。
-  5. 再次執行 `python agent_bootstrap.py check` 取得使用者的 `usage`（Compute Units 餘額）與 `sessions`。
+  1. **立刻暫停操作**，請使用者在**自己的終端機**執行 `colab whoami`（Agent 不要代為執行）。
+  2. 指令會印出一段 `https://accounts.google.com/o/oauth2/auth?...` 連結，並停在 `Enter the authorization code:` 等待輸入。請使用者：
+     - 用瀏覽器開啟該連結，登入自己的 Google Colab 帳號並點選允許
+     - 將頁面顯示的 **授權碼（authorization code）** 只貼在那個終端機，**不要貼進對話**
+  3. 等使用者說完成後，再次執行 `python agent_bootstrap.py check`，確認 `authenticated` 為 `true`，並取得使用者的 `usage`（Compute Units 餘額）與 `sessions`。
 
 ---
 

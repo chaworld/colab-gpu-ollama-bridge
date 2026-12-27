@@ -5,17 +5,17 @@
 支援 **Antigravity、Claude Code、Codex、Cursor、Gemini CLI** 等任何具終端機能力的 Coding Agent，直接複製以下內容貼給你的 Agent：
 
 ```text
-請先 clone https://github.com/chaworld/colab-gpu-ollama-bridge，閱讀裡面的 AGENTS.md 後，用 agent_bootstrap.py 幫我把 Google Colab GPU 算力接回本機跑 gemma4:31b。所有安裝與設定都請你自動完成，需要 Google 登入授權時再給我連結。
+請先 clone https://github.com/chaworld/colab-gpu-ollama-bridge，閱讀裡面的 AGENTS.md 後，用 agent_bootstrap.py 幫我把 Google Colab GPU 算力接回本機跑 gemma4:31b。所有安裝與設定都請你自動完成，需要 Google 登入時，請叫我在自己的終端機執行 colab whoami，授權碼我只會貼在那個終端機，不會貼進對話；等我說完成後，你再跑一次 check。
 ```
 
 **人類實際要做的事只有 1 件**：
-1. Agent 會自動裝好 `google-colab-cli` 並給你一個 Google OAuth 連結 → **點開登入並把授權碼貼回給 Agent**。
+1. Agent 會自動裝好 `google-colab-cli`，接著請你**在自己的終端機執行 `colab whoami` 登入** → 授權碼只貼在那個終端機，**不要貼進對話**，完成後跟 Agent 說一聲。
 2. 之後 Agent 會全自動開 GPU、部署模型、建加密通道並跑完推論測速，直接交給你可用的 `http://127.0.0.1:11434`（與 `/v1`）端點。
 3. 用完只要跟 Agent 說「**幫我關掉 Colab 停止扣點**」即可。
 
 ---
 
-透過 Google 官方 **`google-colab-cli`** 與自研非同步 **Tornado TCP ↔ WebSocket 橋接器**，在本機直接啟動 Google Colab GPU 執行階段（`L4 / A100 / G4 / H100`），部署 Ollama（預設 `gemma4:31b`，亦支援任意 Ollama 模型或自訂埠號服務），並以 **端對端加密的官方 SSH 通道** 將算力安全轉發回本機 `http://127.0.0.1:11434`。
+透過 Google 官方 **`google-colab-cli`** 與自研非同步 **Tornado TCP ↔ WebSocket 橋接器**，在本機直接啟動 Google Colab GPU 執行階段（`L4 / A100 / G4 / H100`），部署 Ollama（預設 `gemma4:31b`，亦支援任意 Ollama 模型或自訂埠號服務），並以 **SSH 加密的官方 SSH 通道** 將算力安全轉發回本機 `http://127.0.0.1:11434`。
 
 ### 核心特色
 - **交給 Coding Agent 全自動設定（人只負責登入）**：內建 `AGENTS.md`、`CLAUDE.md`、標準 Agent Skill 與跨平台 `agent_bootstrap.py`，任何人把專案交給自己的 Coding Agent，就能自動裝工具、開卡、拉模型、建通道與測速，人類只需要在瀏覽器點一次 Google OAuth 授權。
@@ -50,7 +50,7 @@ flowchart LR
         Ollama --> GPU
     end
 
-    Bridge <-->|"TLS WebSocket (wss://.../colab/ssh)<br/>內層為端對端 SSH 加密封包"| Proxy
+    Bridge <-->|"TLS WebSocket (wss://.../colab/ssh)<br/>內層為 SSH 加密封包"| Proxy
 ```
 
 ### 2. 資料流向拆解
@@ -60,7 +60,7 @@ flowchart LR
    │  http://127.0.0.1:11434 (Ollama API / OpenAI /v1 API)
    ▼
 [本機 OpenSSH Client (-N -L 127.0.0.1:11434:127.0.0.1:11434)]
-   │  使用專用金鑰 ~/.ssh/id_ed25519_colab，端對端加密
+   │  使用專用金鑰 ~/.ssh/id_ed25519_colab，SSH 加密
    ▼
 [colab_ssh_bridge.py (本機隨機 TCP 埠 <-> Tornado Async WebSocket)]
    │  攜帶 Google OAuth 派發的 colab-runtime-proxy-token 與 X-Colab-Ssh-Pubkey
@@ -113,8 +113,9 @@ flowchart LR
 - **暫存環境（Ephemeral VM）**：Colab 關機後 VM 磁碟會重置，已下載的模型會清空，下次開機需重新 `ollama pull`（Colab 機房頻寬高，拉 20GB 模型通常僅約 1 分鐘）。
 - **連線時長與閒置回收**：付費版仍受 Colab 連線生命週期管制（Pro+ 支援最長 24 小時背景執行）。
 - **SSH 併發上限**：單一 Colab Runtime 同時允許的 SSH 連線數有限（通常上限 5 條）；若異常斷線殘留導致 `HTTP 429`，需清理舊連線或重啟 Session。
-- **預設僅限本機存取**：通道預設綁定 `127.0.0.1`，僅供同一台電腦使用。若要分享給同區網裝置，可加 `-Bind 0.0.0.0`（請自行確認防火牆安全）。
-- **非官方保證相容**：`google-colab-cli` 上游目前宣告僅正式支援 Linux / macOS，若未來 Google 調整 `/colab/ssh` WebSocket 協定或 CLI 內部函式，本橋接器可能需要同步更新。
+- **預設僅限本機存取**：通道預設綁定 `127.0.0.1`，僅供同一台電腦使用。若要分享給同區網裝置，可加 `-Bind 0.0.0.0`，但 Ollama / vLLM 沒有密碼，**同網段任何人都能直接使用你的 GPU 和點數**，只在信任的網路使用。
+- **SSH 主機身分未驗證**：Colab VM 每次都是新的，所以連線時關閉了主機金鑰檢查，信任基礎是 Google 的 TLS 連線。
+- **非官方保證相容**：`google-colab-cli` 上游目前宣告僅正式支援 Linux / macOS，若未來 Google 調整 `/colab/ssh` WebSocket 協定或 CLI 內部函式，本橋接器可能需要同步更新。本專案使用 CLI 內部函式，因此安裝指令鎖定已確認介面相容的 `0.8.1`。
 
 ### 4. 模型行為與合規提醒
 - **Gemma 4 思考模式（Thinking Tokens）**：`gemma4:31b` 預設先輸出內部推理再產生最終答案，呼叫 OpenAI `/v1/chat/completions` 時建議設定 `max_tokens >= 1024`，否則可能因推理耗盡配額導致回傳空字串；簡單任務可改用 Ollama `/api/chat` 並傳入 `"think": false`。
@@ -138,6 +139,7 @@ flowchart LR
 | `start_vllm.ps1` | Windows 一鍵 vLLM（Coding LLM）全流程啟動腳本（`G4 -> A100 -> L4` + `8000` 通道） |
 | `start_tunnel.ps1` | Windows 獨立啟動／重啟本機加密通道（支援自訂 `-LocalPort`、`-RemotePort`、`-Bind`） |
 | `stop_colab.ps1` | Windows 一鍵關閉遠端 Colab VM 並檢查剩餘點數（停止計費） |
+| `LICENSE` | Apache License 2.0 授權條款全文 |
 
 ---
 
@@ -150,7 +152,7 @@ flowchart LR
 
 ### 2. 安裝官方 `google-colab-cli` 並登入一次
 ```powershell
-uv tool install google-colab-cli
+uv tool install google-colab-cli==0.8.1
 uv tool update-shell
 # 重新開啟終端機後執行一次 OAuth 登入（憑證會加密存於本機 Keyring）
 colab whoami
@@ -223,6 +225,8 @@ python agent_bootstrap.py verify --backend vllm --local-port 8000 --model muse-g
 .\stop_colab.ps1 -Session muse # 關閉 vLLM muse session
 ```
 
+部署失敗時，腳本會自動關閉剛開的 VM；要保留除錯，請用 `agent_bootstrap.py provision --keep-on-failure`（會繼續扣點）。
+
 ---
 
 ## 五、常見問題（FAQ）
@@ -233,3 +237,9 @@ python agent_bootstrap.py verify --backend vllm --local-port 8000 --model muse-g
   代表遠端殘留舊 SSH 連線，可先關掉多餘的 `start_tunnel.ps1` 視窗，或執行 `colab exec -s gemma4` 清理殘留 `sshd` 子行程後重連。
 - **Q：怎麼確認目前還在不在扣點？**
   執行 `colab usage` 與 `colab sessions`，確認 `Active assignments: 0` 且 `Usage rate: 0.00/hr` 即代表已完全停止計費。
+
+---
+
+## 六、授權
+
+Copyright 2026 chaworld。本專案採用 [Apache License 2.0](./LICENSE)。本專案不是 Google 官方產品；`google-colab-cli`、Ollama、vLLM 與各模型依其各自的授權條款。
